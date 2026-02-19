@@ -22,8 +22,22 @@
     .icon-btn { background: rgba(255,255,255,.18); border: none; color: #fff; border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 16px; transition: background .2s; }
     .icon-btn:hover { background: rgba(255,255,255,.3); }
     .search-row { display: flex; gap: 8px; }
-    .search-input { flex: 1; border: none; border-radius: 10px; padding: 10px 14px; font-size: 14px; background: #fff; color: #333; outline: none; }
+    .search-wrapper { flex: 1; position: relative; }
+    .search-input { width: 100%; border: none; border-radius: 10px; padding: 10px 36px 10px 14px; font-size: 14px; background: #fff; color: #333; outline: none; }
     .search-input::placeholder { color: #aaa; }
+    .search-clear { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; color: #aaa; font-size: 16px; cursor: pointer; display: none; line-height: 1; padding: 2px; }
+    .search-clear.show { display: block; }
+    .search-dropdown { position: absolute; top: calc(100% + 6px); left: 0; right: 0; background: #fff; border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.15); z-index: 50; overflow: hidden; max-height: 260px; overflow-y: auto; display: none; }
+    .search-dropdown.show { display: block; }
+    .search-result { display: flex; align-items: center; gap: 10px; padding: 11px 14px; cursor: pointer; border-bottom: 1px solid #f5f5f5; transition: background .15s; }
+    .search-result:last-child { border-bottom: none; }
+    .search-result:hover { background: #f0f7ff; }
+    .result-icon { font-size: 18px; flex-shrink: 0; width: 24px; text-align: center; }
+    .result-text { flex: 1; min-width: 0; }
+    .result-name { font-size: 14px; font-weight: 600; color: #1a1a2e; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .result-addr { font-size: 11px; color: #888; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+    .search-loading { padding: 14px; text-align: center; color: #888; font-size: 13px; }
+    .search-no-results { padding: 14px; text-align: center; color: #aaa; font-size: 13px; }
     .filter-btn { background: #fff; border: none; border-radius: 10px; padding: 10px 14px; cursor: pointer; font-size: 14px; color: #1A6BAA; font-weight: 700; white-space: nowrap; transition: background .2s; }
     .filter-btn:hover { background: #e8f4ff; }
     .filter-btn.active { background: #FF8C42; color: #fff; }
@@ -320,7 +334,11 @@
       </div>
     </div>
     <div class="search-row">
-      <input class="search-input" type="text" placeholder="Search destination or address…" id="searchInput" aria-label="Search destination" />
+      <div class="search-wrapper">
+        <input class="search-input" type="text" placeholder="🔍 Search stores, addresses, places…" id="searchInput" aria-label="Search for a location" autocomplete="off" />
+        <button class="search-clear" id="searchClear" onclick="clearSearch()" aria-label="Clear search">✕</button>
+        <div class="search-dropdown" id="searchDropdown" role="listbox" aria-label="Search results"></div>
+      </div>
       <button class="filter-btn" id="filterBtnMain" onclick="openPanel('filterPanel')" aria-label="Open filters">⚙ Filter</button>
     </div>
   </div>
@@ -1090,14 +1108,153 @@ function submitRequest() {
   showToast('✅ Request submitted — thank you!');
 }
 
-// ── Search ─────────────────────────────────────────────────────────────────
-document.getElementById('searchInput').addEventListener('keydown', e => {
+// ── Search / Geocoding ──────────────────────────────────────────────────────
+let searchDebounce = null;
+let searchAbort = null;
+
+const placeIcons = {
+  amenity: '🏢', shop: '🛍️', restaurant: '🍽️', cafe: '☕', hospital: '🏥',
+  pharmacy: '💊', school: '🏫', park: '🌳', parking: '🅿️', fuel: '⛽',
+  supermarket: '🛒', mall: '🏬', hotel: '🏨', bank: '🏦', church: '⛪',
+  museum: '🏛️', library: '📚', stadium: '🏟️', cinema: '🎬', default: '📍',
+};
+
+function getPlaceIcon(result) {
+  const type = (result.type || '').toLowerCase();
+  const cls  = (result.class || '').toLowerCase();
+  if (cls === 'amenity' || type === 'amenity') return placeIcons.amenity;
+  for (const [k, v] of Object.entries(placeIcons)) {
+    if (type.includes(k) || cls.includes(k)) return v;
+  }
+  return placeIcons.default;
+}
+
+function formatAddress(result) {
+  const a = result.address || {};
+  const parts = [
+    a.road || a.pedestrian,
+    a.city || a.town || a.village || a.county,
+    a.state,
+  ].filter(Boolean);
+  return parts.join(', ') || result.display_name.split(',').slice(1, 3).join(',').trim();
+}
+
+const searchInput    = document.getElementById('searchInput');
+const searchDropdown = document.getElementById('searchDropdown');
+const searchClear    = document.getElementById('searchClear');
+
+searchInput.addEventListener('input', () => {
+  const q = searchInput.value.trim();
+  searchClear.classList.toggle('show', q.length > 0);
+  if (!q) { hideDropdown(); return; }
+  if (q.length < 3) return;
+  clearTimeout(searchDebounce);
+  searchDebounce = setTimeout(() => geocodeSearch(q), 400);
+});
+
+searchInput.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { clearSearch(); return; }
   if (e.key === 'Enter') {
-    if (!isPremium) { openPaywall('search'); e.target.blur(); return; }
-    showToast('Searching nearby accessible parking…');
-    e.target.blur();
+    const q = searchInput.value.trim();
+    if (q.length >= 3) { clearTimeout(searchDebounce); geocodeSearch(q); }
   }
 });
+
+// Close dropdown when clicking outside
+document.addEventListener('click', e => {
+  if (!e.target.closest('.search-wrapper')) hideDropdown();
+});
+
+function clearSearch() {
+  searchInput.value = '';
+  searchClear.classList.remove('show');
+  hideDropdown();
+  searchInput.focus();
+}
+
+function hideDropdown() {
+  searchDropdown.classList.remove('show');
+  searchDropdown.innerHTML = '';
+}
+
+async function geocodeSearch(query) {
+  if (searchAbort) searchAbort.abort();
+  searchAbort = new AbortController();
+
+  searchDropdown.innerHTML = '<div class="search-loading"><span class="spin">↻</span> Searching…</div>';
+  searchDropdown.classList.add('show');
+
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=6&countrycodes=us&q=${encodeURIComponent(query)}`;
+    const res = await fetch(url, {
+      signal: searchAbort.signal,
+      headers: { 'Accept-Language': 'en' }
+    });
+    const results = await res.json();
+
+    if (!results.length) {
+      searchDropdown.innerHTML = '<div class="search-no-results">No results found — try a different search</div>';
+      return;
+    }
+
+    searchDropdown.innerHTML = results.map((r, i) => {
+      const icon = getPlaceIcon(r);
+      const name = r.namedetails?.name || r.display_name.split(',')[0];
+      const addr = formatAddress(r);
+      return `<div class="search-result" role="option" tabindex="0"
+        onclick="selectSearchResult(${r.lat}, ${r.lon}, '${name.replace(/'/g,"\\'")}', '${addr.replace(/'/g,"\\'")}')"
+        onkeydown="if(event.key==='Enter')selectSearchResult(${r.lat},${r.lon},'${name.replace(/'/g,"\\'")}','${addr.replace(/'/g,"\\'")}')">
+        <div class="result-icon">${icon}</div>
+        <div class="result-text">
+          <div class="result-name">${name}</div>
+          <div class="result-addr">${addr}</div>
+        </div>
+      </div>`;
+    }).join('');
+
+  } catch (err) {
+    if (err.name === 'AbortError') return;
+    searchDropdown.innerHTML = '<div class="search-no-results">Search unavailable — check your connection</div>';
+  }
+}
+
+function selectSearchResult(lat, lng, name, addr) {
+  lat = parseFloat(lat); lng = parseFloat(lng);
+  searchInput.value = name;
+  searchClear.classList.add('show');
+  hideDropdown();
+  searchInput.blur();
+
+  // Move map to searched location
+  map.setView([lat, lng], 16);
+
+  // Regenerate parking spots around the searched location
+  spots = spotTemplates.map((t, i) => ({
+    id: i + 1, name: t.name, type: t.type,
+    lat: lat + t.dLat, lng: lng + t.dLng,
+    status: t.status, aisle: t.aisle, surface: t.surface,
+    slope: t.slope, dist: t.dist, curb: t.curb,
+    verified: "Feb 19, 2026", confidence: t.confidence,
+    icon: t.icon, note: t.note,
+  }));
+  renderMarkers();
+
+  // Update user location marker to searched point
+  if (userMarker) map.removeLayer(userMarker);
+  userMarker = L.marker([lat, lng], {
+    icon: L.divIcon({
+      className: '',
+      html: `<div style="width:18px;height:18px;background:#FF8C42;border:3px solid #fff;border-radius:50%;box-shadow:0 0 0 5px rgba(255,140,66,.25)"></div>`,
+      iconSize: [18, 18], iconAnchor: [9, 9]
+    }),
+    zIndexOffset: 1000
+  }).addTo(map).bindTooltip(`📍 ${name}`, { permanent: false });
+
+  // Update userLat/Lng for distance calculations
+  userLat = lat; userLng = lng;
+
+  showToast(`📍 Showing parking near ${name}`);
+}
 
 // ── Subscription / Premium State ───────────────────────────────────────────
 let isPremium = false;
