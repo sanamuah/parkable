@@ -1,0 +1,1275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ParkAble – Accessible Parking Finder</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f0f4f8; color: #1a1a2e; }
+
+    /* ── Layout ── */
+    .app { display: flex; flex-direction: column; height: 100vh; max-width: 420px; margin: 0 auto; background: #fff; box-shadow: 0 0 40px rgba(0,0,0,.18); position: relative; overflow: hidden; }
+
+    /* ── Header ── */
+    .header { background: #1A6BAA; color: #fff; padding: 14px 16px 10px; display: flex; flex-direction: column; gap: 10px; z-index: 10; flex-shrink: 0; }
+    .header-row { display: flex; align-items: center; justify-content: space-between; }
+    .logo { font-size: 22px; font-weight: 800; letter-spacing: -0.5px; }
+    .logo span { color: #7FD8FF; }
+    .header-icons { display: flex; gap: 10px; }
+    .icon-btn { background: rgba(255,255,255,.18); border: none; color: #fff; border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 16px; transition: background .2s; }
+    .icon-btn:hover { background: rgba(255,255,255,.3); }
+    .search-row { display: flex; gap: 8px; }
+    .search-input { flex: 1; border: none; border-radius: 10px; padding: 10px 14px; font-size: 14px; background: #fff; color: #333; outline: none; }
+    .search-input::placeholder { color: #aaa; }
+    .filter-btn { background: #fff; border: none; border-radius: 10px; padding: 10px 14px; cursor: pointer; font-size: 14px; color: #1A6BAA; font-weight: 700; white-space: nowrap; transition: background .2s; }
+    .filter-btn:hover { background: #e8f4ff; }
+    .filter-btn.active { background: #FF8C42; color: #fff; }
+
+    /* ── Map ── */
+    #map { flex: 1; z-index: 1; }
+
+    /* ── Bottom bar ── */
+    .bottom-bar { display: flex; background: #fff; border-top: 1px solid #e8e8e8; z-index: 10; flex-shrink: 0; }
+    .bar-btn { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 8px; border: none; background: none; cursor: pointer; color: #888; font-size: 11px; font-weight: 600; transition: color .2s; }
+    .bar-btn:hover, .bar-btn.active { color: #1A6BAA; }
+    .bar-btn .icon { font-size: 20px; }
+
+    /* ── Legend chip ── */
+    .legend { position: absolute; bottom: 68px; left: 12px; background: rgba(255,255,255,.95); border-radius: 10px; padding: 8px 12px; font-size: 11px; z-index: 5; box-shadow: 0 2px 10px rgba(0,0,0,.12); display: flex; gap: 12px; }
+    .legend-item { display: flex; align-items: center; gap: 5px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; }
+    .dot-green { background: #27AE60; }
+    .dot-red { background: #E74C3C; }
+    .dot-yellow { background: #F39C12; }
+
+    /* ── Panels ── */
+    .panel-overlay { position: absolute; inset: 0; background: rgba(0,0,0,.35); z-index: 20; display: none; }
+    .panel-overlay.show { display: block; }
+
+    .bottom-panel { position: absolute; bottom: 0; left: 0; right: 0; background: #fff; border-radius: 20px 20px 0 0; z-index: 30; transform: translateY(100%); transition: transform .35s cubic-bezier(.4,0,.2,1); max-height: 85vh; overflow-y: auto; }
+    .bottom-panel.show { transform: translateY(0); }
+    .panel-handle { width: 40px; height: 4px; background: #ddd; border-radius: 2px; margin: 12px auto 0; }
+    .panel-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px 10px; border-bottom: 1px solid #f0f0f0; }
+    .panel-title { font-size: 17px; font-weight: 700; color: #1a1a2e; }
+    .close-btn { background: #f0f0f0; border: none; border-radius: 50%; width: 30px; height: 30px; cursor: pointer; font-size: 16px; display: flex; align-items: center; justify-content: center; }
+
+    /* ── Filter panel ── */
+    .filter-section { padding: 16px 20px; border-bottom: 1px solid #f5f5f5; }
+    .filter-section-title { font-size: 12px; font-weight: 700; color: #888; text-transform: uppercase; letter-spacing: .8px; margin-bottom: 10px; }
+    .filter-option { display: flex; align-items: center; gap: 10px; padding: 8px 0; cursor: pointer; }
+    .filter-option label { font-size: 14px; color: #333; cursor: pointer; flex: 1; }
+    .checkbox { width: 20px; height: 20px; border: 2px solid #ccc; border-radius: 5px; display: flex; align-items: center; justify-content: center; transition: all .2s; flex-shrink: 0; }
+    .checkbox.checked { background: #1A6BAA; border-color: #1A6BAA; color: #fff; font-size: 12px; }
+    .radio-group { display: flex; gap: 8px; }
+    .radio-chip { padding: 7px 14px; border-radius: 20px; border: 1.5px solid #ddd; font-size: 13px; cursor: pointer; color: #555; transition: all .2s; }
+    .radio-chip.selected { background: #1A6BAA; border-color: #1A6BAA; color: #fff; font-weight: 600; }
+    .filter-actions { display: flex; gap: 10px; padding: 16px 20px; }
+    .btn-secondary { flex: 1; padding: 12px; border-radius: 12px; border: 1.5px solid #1A6BAA; background: #fff; color: #1A6BAA; font-size: 15px; font-weight: 700; cursor: pointer; }
+    .btn-primary { flex: 2; padding: 12px; border-radius: 12px; border: none; background: #1A6BAA; color: #fff; font-size: 15px; font-weight: 700; cursor: pointer; }
+    .btn-primary:hover { background: #155a8a; }
+
+    /* ── Spot detail panel ── */
+    .spot-photo { width: 100%; height: 140px; background: linear-gradient(135deg, #1A6BAA 0%, #27AE60 100%); display: flex; align-items: center; justify-content: center; font-size: 48px; }
+    .spot-body { padding: 16px 20px; }
+    .spot-name { font-size: 18px; font-weight: 800; color: #1a1a2e; }
+    .spot-sub { font-size: 13px; color: #888; margin-top: 2px; }
+    .status-badge { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 20px; font-size: 13px; font-weight: 700; margin: 10px 0; }
+    .status-available { background: #e8f8f0; color: #27AE60; }
+    .status-occupied { background: #fdecea; color: #E74C3C; }
+    .status-unknown { background: #fef9e7; color: #F39C12; }
+    .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0; }
+    .detail-card { background: #f8f9fb; border-radius: 10px; padding: 10px 12px; }
+    .detail-label { font-size: 11px; color: #888; font-weight: 600; text-transform: uppercase; letter-spacing: .5px; }
+    .detail-value { font-size: 14px; font-weight: 700; color: #1a1a2e; margin-top: 3px; }
+    .community-section { background: #f0f6ff; border-radius: 12px; padding: 12px 14px; margin: 10px 0; }
+    .community-title { font-size: 12px; color: #1A6BAA; font-weight: 700; margin-bottom: 4px; }
+    .community-text { font-size: 13px; color: #555; }
+    .progress-bar-wrap { background: #e0e0e0; border-radius: 4px; height: 6px; margin-top: 6px; }
+    .progress-bar { background: #27AE60; border-radius: 4px; height: 6px; }
+    .nav-btn { width: 100%; padding: 14px; border-radius: 14px; border: none; background: linear-gradient(90deg, #1A6BAA, #27AE60); color: #fff; font-size: 16px; font-weight: 800; cursor: pointer; margin-top: 6px; letter-spacing: .3px; }
+    .nav-btn:hover { opacity: .9; }
+    .report-link { text-align: center; color: #1A6BAA; font-size: 13px; padding: 10px; cursor: pointer; text-decoration: underline; }
+
+    /* ── Navigation panel ── */
+    .nav-panel { background: #1a1a2e; color: #fff; }
+    .nav-panel .panel-header { background: #1a1a2e; border-bottom: 1px solid rgba(255,255,255,.1); }
+    .nav-panel .panel-title { color: #fff; }
+    .nav-panel .close-btn { background: rgba(255,255,255,.15); color: #fff; }
+    .nav-next { padding: 16px 20px; }
+    .nav-instruction { font-size: 13px; color: rgba(255,255,255,.6); }
+    .nav-turn { font-size: 20px; font-weight: 800; color: #7FD8FF; margin: 6px 0; }
+    .nav-distance { font-size: 28px; font-weight: 900; color: #fff; }
+    .nav-stats { display: flex; gap: 10px; padding: 12px 20px 8px; }
+    .nav-stat { flex: 1; background: rgba(255,255,255,.08); border-radius: 10px; padding: 10px; text-align: center; }
+    .nav-stat-val { font-size: 18px; font-weight: 800; color: #fff; }
+    .nav-stat-lbl { font-size: 11px; color: rgba(255,255,255,.5); margin-top: 2px; }
+    .nav-voice { margin: 0 20px 8px; padding: 10px 14px; background: rgba(39,174,96,.2); border-radius: 10px; color: #7BE8A4; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+    .nav-walk { margin: 0 20px 16px; padding: 10px 14px; background: rgba(255,255,255,.06); border-radius: 10px; font-size: 13px; color: rgba(255,255,255,.7); }
+    .cancel-nav { margin: 0 20px 20px; padding: 12px; border-radius: 12px; border: 1.5px solid rgba(255,255,255,.3); background: transparent; color: #fff; font-size: 15px; font-weight: 700; cursor: pointer; width: calc(100% - 40px); }
+
+    /* ── Report panel ── */
+    .report-options { padding: 8px 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .report-opt { padding: 12px 10px; border-radius: 12px; border: 2px solid #eee; text-align: center; cursor: pointer; transition: all .2s; font-size: 13px; font-weight: 600; color: #444; }
+    .report-opt:hover { border-color: #1A6BAA; color: #1A6BAA; }
+    .report-opt.sel-available { border-color: #27AE60; background: #e8f8f0; color: #27AE60; }
+    .report-opt.sel-occupied { border-color: #E74C3C; background: #fdecea; color: #E74C3C; }
+    .report-opt.sel-blocked { border-color: #F39C12; background: #fef9e7; color: #F39C12; }
+    .report-opt.sel-inaccessible { border-color: #8E44AD; background: #f5eef8; color: #8E44AD; }
+    .report-note { margin: 8px 20px; }
+    .report-note textarea { width: 100%; border: 1.5px solid #ddd; border-radius: 10px; padding: 10px; font-size: 14px; resize: none; font-family: inherit; outline: none; }
+    .report-note textarea:focus { border-color: #1A6BAA; }
+    .report-submit-wrap { padding: 8px 20px 20px; }
+
+    /* ── Notification toast ── */
+    .toast { position: absolute; top: 80px; left: 50%; transform: translateX(-50%) translateY(-20px); background: #1a1a2e; color: #fff; padding: 10px 20px; border-radius: 20px; font-size: 14px; font-weight: 600; z-index: 100; opacity: 0; transition: all .3s; white-space: nowrap; box-shadow: 0 4px 20px rgba(0,0,0,.3); }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* ── List view ── */
+    .list-view { position: absolute; inset: 0; background: #f8f9fb; z-index: 15; transform: translateX(100%); transition: transform .3s; overflow-y: auto; }
+    .list-view.show { transform: translateX(0); }
+    .list-header { background: #1A6BAA; color: #fff; padding: 14px 16px; display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 2; }
+    .list-back { background: none; border: none; color: #fff; font-size: 22px; cursor: pointer; padding: 0 4px; }
+    .list-title { font-size: 17px; font-weight: 700; }
+    .spot-card { background: #fff; margin: 10px 14px; border-radius: 14px; padding: 14px; box-shadow: 0 2px 8px rgba(0,0,0,.07); cursor: pointer; transition: box-shadow .2s; display: flex; gap: 12px; align-items: flex-start; }
+    .spot-card:hover { box-shadow: 0 4px 16px rgba(26,107,170,.15); }
+    .spot-icon { width: 44px; height: 44px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 22px; flex-shrink: 0; }
+    .icon-green { background: #e8f8f0; }
+    .icon-red { background: #fdecea; }
+    .icon-yellow { background: #fef9e7; }
+    .spot-info { flex: 1; }
+    .spot-card-name { font-size: 15px; font-weight: 700; color: #1a1a2e; }
+    .spot-card-type { font-size: 12px; color: #888; margin-top: 2px; }
+    .spot-card-dist { font-size: 12px; color: #1A6BAA; font-weight: 600; margin-top: 4px; }
+    .spot-card-badge { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 10px; }
+    .badge-green { background: #e8f8f0; color: #27AE60; }
+    .badge-red { background: #fdecea; color: #E74C3C; }
+    .badge-yellow { background: #fef9e7; color: #F39C12; }
+
+    /* ── Location Loading Screen ── */
+    .location-screen { position: absolute; inset: 0; background: #1A6BAA; z-index: 200; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; transition: opacity .5s; }
+    .location-screen.fade-out { opacity: 0; pointer-events: none; }
+    .location-screen.hidden { display: none; }
+    .location-logo { font-size: 36px; font-weight: 900; color: #fff; letter-spacing: -1px; }
+    .location-logo span { color: #7FD8FF; }
+    .location-pulse { width: 80px; height: 80px; border-radius: 50%; background: rgba(255,255,255,.15); display: flex; align-items: center; justify-content: center; position: relative; }
+    .location-pulse::before, .location-pulse::after { content: ''; position: absolute; border-radius: 50%; border: 2px solid rgba(255,255,255,.4); animation: pulse 2s ease-out infinite; }
+    .location-pulse::after { animation-delay: .7s; }
+    @keyframes pulse { 0% { width: 80px; height: 80px; opacity: 1; } 100% { width: 160px; height: 160px; opacity: 0; } }
+    .location-icon { font-size: 36px; }
+    .location-msg { color: #fff; font-size: 17px; font-weight: 700; text-align: center; padding: 0 30px; }
+    .location-sub { color: rgba(255,255,255,.7); font-size: 13px; text-align: center; padding: 0 40px; line-height: 1.5; }
+    .location-allow-btn { background: #fff; color: #1A6BAA; border: none; border-radius: 14px; padding: 14px 32px; font-size: 16px; font-weight: 800; cursor: pointer; margin-top: 8px; }
+    .location-allow-btn:hover { background: #e8f4ff; }
+    .location-skip { color: rgba(255,255,255,.6); font-size: 13px; text-decoration: underline; cursor: pointer; margin-top: 4px; }
+
+    /* ── Location denied banner ── */
+    .denied-banner { background: #FFF3CD; border-bottom: 1px solid #FFD700; padding: 8px 14px; font-size: 12px; color: #856404; display: none; align-items: center; gap: 8px; flex-shrink: 0; }
+    .denied-banner.show { display: flex; }
+    .denied-banner button { margin-left: auto; background: #1A6BAA; color: #fff; border: none; border-radius: 6px; padding: 4px 10px; font-size: 11px; cursor: pointer; white-space: nowrap; }
+
+    /* ── Locating spinner in header ── */
+    .locating-chip { background: rgba(255,255,255,.2); border-radius: 20px; padding: 3px 10px; font-size: 11px; color: #fff; display: none; align-items: center; gap: 5px; }
+    .locating-chip.show { display: flex; }
+    .spin { display: inline-block; animation: spin .8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Premium badge in header ── */
+    .premium-btn { background: linear-gradient(135deg, #F7C948, #FF8C42); border: none; border-radius: 8px; padding: 5px 10px; cursor: pointer; font-size: 12px; font-weight: 800; color: #fff; letter-spacing: .3px; display: flex; align-items: center; gap: 4px; }
+    .premium-btn.is-pro { background: linear-gradient(135deg, #27AE60, #1A6BAA); }
+    .trial-chip { background: rgba(247,201,72,.25); border: 1px solid rgba(247,201,72,.5); border-radius: 20px; padding: 2px 8px; font-size: 10px; color: #F7C948; font-weight: 700; }
+
+    /* ── Paywall full-screen panel ── */
+    .paywall-screen { position: absolute; inset: 0; background: #fff; z-index: 50; transform: translateY(100%); transition: transform .4s cubic-bezier(.4,0,.2,1); overflow-y: auto; }
+    .paywall-screen.show { transform: translateY(0); }
+    .paywall-hero { background: linear-gradient(160deg, #0D4F8B 0%, #1A6BAA 50%, #27AE60 100%); padding: 40px 24px 32px; text-align: center; position: relative; }
+    .paywall-close { position: absolute; top: 16px; right: 16px; background: rgba(255,255,255,.2); border: none; color: #fff; border-radius: 50%; width: 32px; height: 32px; cursor: pointer; font-size: 16px; display: flex; align-items: center; justify-content: center; }
+    .paywall-crown { font-size: 44px; margin-bottom: 10px; }
+    .paywall-hero-title { font-size: 26px; font-weight: 900; color: #fff; margin-bottom: 6px; }
+    .paywall-hero-sub { font-size: 14px; color: rgba(255,255,255,.8); line-height: 1.5; }
+    .trial-badge { display: inline-block; background: #F7C948; color: #1a1a2e; font-size: 13px; font-weight: 800; padding: 6px 16px; border-radius: 20px; margin-top: 14px; }
+
+    /* ── Pricing cards ── */
+    .pricing-row { display: flex; gap: 12px; padding: 20px 16px 8px; }
+    .pricing-card { flex: 1; border-radius: 16px; border: 2px solid #eee; padding: 16px 12px; text-align: center; cursor: pointer; transition: all .2s; position: relative; }
+    .pricing-card.selected { border-color: #1A6BAA; background: #f0f7ff; }
+    .pricing-card.popular { border-color: #1A6BAA; }
+    .popular-tag { position: absolute; top: -10px; left: 50%; transform: translateX(-50%); background: #1A6BAA; color: #fff; font-size: 10px; font-weight: 800; padding: 2px 10px; border-radius: 10px; white-space: nowrap; }
+    .price-period { font-size: 11px; color: #888; margin-bottom: 4px; }
+    .price-amount { font-size: 26px; font-weight: 900; color: #1a1a2e; }
+    .price-amount span { font-size: 14px; font-weight: 500; color: #888; }
+    .price-save { font-size: 11px; color: #27AE60; font-weight: 700; margin-top: 3px; }
+
+    /* ── Feature comparison ── */
+    .comparison { padding: 4px 16px 0; }
+    .comparison-header { display: flex; padding: 8px 0 4px; border-bottom: 2px solid #f0f0f0; }
+    .comp-label { flex: 1; font-size: 11px; font-weight: 700; color: #aaa; text-transform: uppercase; letter-spacing: .5px; }
+    .comp-col { width: 56px; text-align: center; font-size: 11px; font-weight: 700; color: #aaa; text-transform: uppercase; letter-spacing: .4px; }
+    .comp-col.pro { color: #1A6BAA; }
+    .comp-row { display: flex; align-items: center; padding: 10px 0; border-bottom: 1px solid #f8f8f8; }
+    .comp-feature { flex: 1; font-size: 13px; color: #333; display: flex; align-items: center; gap: 6px; }
+    .comp-feature .feat-icon { font-size: 15px; }
+    .comp-check { width: 56px; text-align: center; font-size: 16px; }
+    .check-yes { color: #27AE60; }
+    .check-no { color: #ddd; }
+    .check-pro { color: #1A6BAA; }
+
+    /* ── CTA ── */
+    .paywall-cta { padding: 16px 16px 8px; }
+    .trial-btn { width: 100%; padding: 16px; border-radius: 16px; border: none; background: linear-gradient(90deg, #1A6BAA, #27AE60); color: #fff; font-size: 17px; font-weight: 900; cursor: pointer; letter-spacing: .3px; }
+    .trial-btn:hover { opacity: .92; }
+    .paywall-terms { text-align: center; font-size: 11px; color: #aaa; padding: 8px 20px 4px; line-height: 1.6; }
+    .paywall-free-link { text-align: center; color: #888; font-size: 13px; padding: 6px 0 24px; cursor: pointer; text-decoration: underline; }
+
+    /* ── Lock overlay on premium features ── */
+    .premium-locked { background: linear-gradient(135deg, #f8f9fb, #eef3f8); border-radius: 12px; padding: 14px; margin: 10px 0; display: flex; align-items: center; gap: 12px; border: 1.5px dashed #c0d4e8; cursor: pointer; }
+    .lock-icon { font-size: 24px; }
+    .lock-text { flex: 1; }
+    .lock-title { font-size: 14px; font-weight: 700; color: #1A6BAA; }
+    .lock-sub { font-size: 12px; color: #888; margin-top: 2px; }
+    .lock-badge { background: linear-gradient(135deg, #F7C948, #FF8C42); color: #fff; font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 10px; white-space: nowrap; }
+
+    /* ── Support Forum ── */
+    .forum-screen { position: absolute; inset: 0; background: #f8f9fb; z-index: 15; transform: translateX(100%); transition: transform .3s; overflow-y: auto; display: flex; flex-direction: column; }
+    .forum-screen.show { transform: translateX(0); }
+    .forum-header { background: #1A6BAA; color: #fff; padding: 14px 16px; display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 2; flex-shrink: 0; }
+    .forum-back { background: none; border: none; color: #fff; font-size: 22px; cursor: pointer; padding: 0 4px; }
+    .forum-title { font-size: 17px; font-weight: 700; flex: 1; }
+    .forum-new-btn { background: rgba(255,255,255,.2); border: none; color: #fff; border-radius: 8px; padding: 6px 12px; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+    .forum-new-btn:hover { background: rgba(255,255,255,.3); }
+    .forum-tabs { display: flex; gap: 0; background: #fff; border-bottom: 2px solid #f0f0f0; padding: 0 12px; flex-shrink: 0; overflow-x: auto; }
+    .forum-tab { padding: 10px 14px; font-size: 13px; font-weight: 600; color: #888; cursor: pointer; white-space: nowrap; border-bottom: 2px solid transparent; margin-bottom: -2px; transition: all .2s; }
+    .forum-tab.active { color: #1A6BAA; border-bottom-color: #1A6BAA; }
+    .forum-body { flex: 1; padding: 10px 12px; }
+    .forum-post { background: #fff; border-radius: 14px; padding: 14px; margin-bottom: 10px; box-shadow: 0 2px 8px rgba(0,0,0,.06); }
+    .forum-post-top { display: flex; align-items: flex-start; gap: 10px; }
+    .forum-vote { display: flex; flex-direction: column; align-items: center; gap: 2px; flex-shrink: 0; }
+    .vote-btn { background: #f0f4f8; border: none; border-radius: 8px; width: 32px; height: 32px; cursor: pointer; font-size: 14px; display: flex; align-items: center; justify-content: center; transition: all .2s; }
+    .vote-btn:hover, .vote-btn.voted { background: #1A6BAA; color: #fff; }
+    .vote-count { font-size: 13px; font-weight: 800; color: #1A6BAA; }
+    .forum-post-content { flex: 1; }
+    .forum-post-title { font-size: 14px; font-weight: 700; color: #1a1a2e; line-height: 1.3; }
+    .forum-post-meta { display: flex; gap: 8px; align-items: center; margin-top: 5px; flex-wrap: wrap; }
+    .forum-cat { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 10px; }
+    .cat-feature { background: #e8f0ff; color: #1A6BAA; }
+    .cat-bug { background: #fdecea; color: #E74C3C; }
+    .cat-access { background: #e8f8f0; color: #27AE60; }
+    .cat-general { background: #fef9e7; color: #F39C12; }
+    .forum-status { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 10px; }
+    .status-open { background: #f0f4f8; color: #888; }
+    .status-progress { background: #fff3e0; color: #E67E22; }
+    .status-resolved { background: #e8f8f0; color: #27AE60; }
+    .forum-post-author { font-size: 11px; color: #aaa; }
+    .forum-post-desc { font-size: 12px; color: #666; margin-top: 6px; line-height: 1.5; }
+    .forum-post-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; padding-top: 8px; border-top: 1px solid #f5f5f5; }
+    .forum-reply-btn { background: none; border: none; color: #1A6BAA; font-size: 12px; font-weight: 600; cursor: pointer; padding: 0; }
+    .forum-comments { font-size: 11px; color: #aaa; }
+
+    /* ── New Request Form ── */
+    .new-request-panel { position: absolute; bottom: 0; left: 0; right: 0; background: #fff; border-radius: 20px 20px 0 0; z-index: 40; transform: translateY(100%); transition: transform .35s cubic-bezier(.4,0,.2,1); max-height: 90vh; overflow-y: auto; }
+    .new-request-panel.show { transform: translateY(0); }
+    .form-field { padding: 0 20px 14px; }
+    .form-label { font-size: 12px; font-weight: 700; color: #888; text-transform: uppercase; letter-spacing: .5px; margin-bottom: 6px; display: block; }
+    .form-input { width: 100%; border: 1.5px solid #e0e0e0; border-radius: 10px; padding: 10px 14px; font-size: 14px; font-family: inherit; outline: none; transition: border-color .2s; }
+    .form-input:focus { border-color: #1A6BAA; }
+    .form-textarea { width: 100%; border: 1.5px solid #e0e0e0; border-radius: 10px; padding: 10px 14px; font-size: 14px; font-family: inherit; outline: none; resize: none; transition: border-color .2s; }
+    .form-textarea:focus { border-color: #1A6BAA; }
+    .cat-pills { display: flex; gap: 8px; flex-wrap: wrap; }
+    .cat-pill { padding: 7px 14px; border-radius: 20px; border: 1.5px solid #ddd; font-size: 13px; cursor: pointer; color: #555; transition: all .2s; font-weight: 600; }
+    .cat-pill.sel-feature { background: #e8f0ff; border-color: #1A6BAA; color: #1A6BAA; }
+    .cat-pill.sel-bug { background: #fdecea; border-color: #E74C3C; color: #E74C3C; }
+    .cat-pill.sel-access { background: #e8f8f0; border-color: #27AE60; color: #27AE60; }
+    .cat-pill.sel-general { background: #fef9e7; border-color: #F39C12; color: #F39C12; }
+
+    /* ── Active plan banner ── */
+    .plan-banner { margin: 0 16px 10px; background: linear-gradient(90deg, #1A6BAA, #27AE60); border-radius: 12px; padding: 10px 14px; display: flex; align-items: center; gap: 10px; }
+    .plan-banner-text { flex: 1; color: #fff; font-size: 13px; font-weight: 700; }
+    .plan-banner-sub { font-size: 11px; color: rgba(255,255,255,.75); margin-top: 1px; }
+    .plan-manage { background: rgba(255,255,255,.2); border: none; color: #fff; font-size: 11px; font-weight: 700; padding: 5px 10px; border-radius: 8px; cursor: pointer; }
+  </style>
+</head>
+<body>
+<div class="app" id="app">
+
+  <!-- Location Permission Screen -->
+  <div class="location-screen" id="locationScreen">
+    <div class="location-logo">Park<span>Able</span></div>
+    <div class="location-pulse"><div class="location-icon">📍</div></div>
+    <div class="location-msg">Find accessible parking near you</div>
+    <div class="location-sub">ParkAble needs your location to show nearby ADA-compliant parking spots in real time.</div>
+    <button class="location-allow-btn" onclick="requestLocation()">📍 Allow Location Access</button>
+    <div class="location-skip" onclick="useDefaultLocation()">Skip — use demo location</div>
+  </div>
+
+  <!-- Location Denied Banner -->
+  <div class="denied-banner" id="deniedBanner">
+    ⚠️ Location access denied — showing demo location.
+    <button onclick="requestLocation()">Try Again</button>
+  </div>
+
+  <!-- Header -->
+  <div class="header">
+    <div class="header-row">
+      <div class="logo">Park<span>Able</span></div>
+      <div class="header-icons">
+        <div class="locating-chip" id="locatingChip"><span class="spin">↻</span> Locating…</div>
+        <button class="premium-btn" id="premiumHeaderBtn" onclick="openPaywall('header')" aria-label="Upgrade to Premium">👑 PRO</button>
+        <button class="icon-btn" onclick="openPermitWallet()" aria-label="Profile">👤</button>
+      </div>
+    </div>
+    <div class="search-row">
+      <input class="search-input" type="text" placeholder="Search destination or address…" id="searchInput" aria-label="Search destination" />
+      <button class="filter-btn" id="filterBtnMain" onclick="openPanel('filterPanel')" aria-label="Open filters">⚙ Filter</button>
+    </div>
+  </div>
+
+  <!-- Map -->
+  <div id="map" role="region" aria-label="Accessible parking map"></div>
+
+  <!-- Legend -->
+  <div class="legend" role="note" aria-label="Map legend">
+    <div class="legend-item"><div class="dot dot-green"></div>Available</div>
+    <div class="legend-item"><div class="dot dot-red"></div>Occupied</div>
+    <div class="legend-item"><div class="dot dot-yellow"></div>Unverified</div>
+  </div>
+
+  <!-- Bottom Bar -->
+  <div class="bottom-bar" role="navigation" aria-label="Main navigation">
+    <button class="bar-btn active" id="barMap" onclick="showMap()" aria-label="Map view">
+      <span class="icon">🗺️</span>Map
+    </button>
+    <button class="bar-btn" id="barList" onclick="showListView()" aria-label="List view">
+      <span class="icon">📋</span>List
+    </button>
+    <button class="bar-btn" id="barReport" onclick="openReportFromBar()" aria-label="Report a spot">
+      <span class="icon">📣</span>Report
+    </button>
+    <button class="bar-btn" id="barFav" onclick="openFavorites()" aria-label="Favorites">
+      <span class="icon">⭐</span>Favorites
+    </button>
+    <button class="bar-btn" id="barForum" onclick="showForum()" aria-label="Support forum">
+      <span class="icon">💬</span>Support
+    </button>
+  </div>
+
+  <!-- Panel Overlay -->
+  <div class="panel-overlay" id="overlay" onclick="closePanels()"></div>
+
+  <!-- ── Filter Panel ── -->
+  <div class="bottom-panel" id="filterPanel" role="dialog" aria-label="Filter accessible parking" aria-modal="true">
+    <div class="panel-handle"></div>
+    <div class="panel-header">
+      <div class="panel-title">Filter Accessible Parking</div>
+      <button class="close-btn" onclick="closePanels()" aria-label="Close filters">✕</button>
+    </div>
+    <div class="filter-section">
+      <div class="filter-section-title">Spot Type</div>
+      <div class="filter-option" onclick="toggleFilter('f-van')">
+        <div class="checkbox checked" id="f-van">✓</div>
+        <label for="f-van">Van-Accessible (8-ft+ aisle)</label>
+      </div>
+      <div class="filter-option" onclick="toggleFilter('f-std')">
+        <div class="checkbox checked" id="f-std">✓</div>
+        <label for="f-std">Standard Accessible (5-ft aisle)</label>
+      </div>
+      <div class="filter-option" onclick="toggleFilter('f-par')">
+        <div class="checkbox" id="f-par"></div>
+        <label for="f-par">Parallel Accessible</label>
+      </div>
+      <div class="filter-option" onclick="toggleFilter('f-ev')">
+        <div class="checkbox" id="f-ev"></div>
+        <label for="f-ev">EV + Accessible</label>
+      </div>
+      <div class="filter-option" onclick="toggleFilter('f-load')">
+        <div class="checkbox" id="f-load"></div>
+        <label for="f-load">Accessible Loading Zone</label>
+      </div>
+    </div>
+    <div class="filter-section">
+      <div class="filter-section-title">Availability</div>
+      <div class="radio-group">
+        <div class="radio-chip selected" id="avail-all" onclick="selectAvail('all')">Show All</div>
+        <div class="radio-chip" id="avail-open" onclick="selectAvail('open')">Available Only</div>
+        <div class="radio-chip" id="avail-unv" onclick="selectAvail('unv')">Unverified</div>
+      </div>
+    </div>
+    <div class="filter-section">
+      <div class="filter-section-title">Path & Surface</div>
+      <div class="filter-option" onclick="toggleFilter('f-paved')">
+        <div class="checkbox" id="f-paved"></div>
+        <label for="f-paved">Paved surface only</label>
+      </div>
+      <div class="filter-option" onclick="toggleFilter('f-curb')">
+        <div class="checkbox" id="f-curb"></div>
+        <label for="f-curb">Curb cut confirmed accessible</label>
+      </div>
+      <div class="filter-option" onclick="toggleFilter('f-entrance')">
+        <div class="checkbox" id="f-entrance"></div>
+        <label for="f-entrance">Within 100ft of entrance</label>
+      </div>
+    </div>
+    <div class="filter-actions">
+      <button class="btn-secondary" onclick="resetFilters()">Reset</button>
+      <button class="btn-primary" onclick="applyFilters()">Apply Filters</button>
+    </div>
+  </div>
+
+  <!-- ── Spot Detail Panel ── -->
+  <div class="bottom-panel" id="spotPanel" role="dialog" aria-label="Spot details" aria-modal="true">
+    <div class="panel-handle"></div>
+    <div id="spotContent"></div>
+  </div>
+
+  <!-- ── Navigation Panel ── -->
+  <div class="bottom-panel nav-panel" id="navPanel" role="dialog" aria-label="Navigation" aria-modal="true">
+    <div class="panel-handle" style="background:rgba(255,255,255,.3)"></div>
+    <div class="panel-header" style="background:#1a1a2e; border-bottom:1px solid rgba(255,255,255,.1)">
+      <div class="panel-title">Navigating to Spot</div>
+      <button class="close-btn" onclick="closePanels()" aria-label="Close navigation">✕</button>
+    </div>
+    <div class="nav-next">
+      <div class="nav-instruction">NEXT TURN</div>
+      <div class="nav-turn" id="navTurn">Turn RIGHT on Main St</div>
+      <div class="nav-distance" id="navDist">0.3 mi</div>
+    </div>
+    <div class="nav-stats">
+      <div class="nav-stat"><div class="nav-stat-val" id="navETA">4 min</div><div class="nav-stat-lbl">ETA</div></div>
+      <div class="nav-stat"><div class="nav-stat-val" id="navTotal">0.8 mi</div><div class="nav-stat-lbl">Distance</div></div>
+      <div class="nav-stat"><div class="nav-stat-val">♿</div><div class="nav-stat-lbl">ADA Route</div></div>
+    </div>
+    <div class="nav-voice">🔊 Voice guidance active — turn-by-turn directions enabled</div>
+    <div class="nav-walk" id="navWalk">🚶 Walking to entrance: ~240ft on paved accessible path</div>
+    <button class="cancel-nav" onclick="closePanels()">Cancel Navigation</button>
+  </div>
+
+  <!-- ── Report Panel ── -->
+  <div class="bottom-panel" id="reportPanel" role="dialog" aria-label="Report a spot" aria-modal="true">
+    <div class="panel-handle"></div>
+    <div class="panel-header">
+      <div class="panel-title" id="reportPanelTitle">Report This Spot</div>
+      <button class="close-btn" onclick="closePanels()" aria-label="Close report">✕</button>
+    </div>
+    <div style="padding:12px 20px 6px; font-size:13px; color:#888;">What is the current status?</div>
+    <div class="report-options">
+      <div class="report-opt" id="ro-available" onclick="selectReport('available')">✅ Available</div>
+      <div class="report-opt" id="ro-occupied" onclick="selectReport('occupied')">🚗 Occupied</div>
+      <div class="report-opt" id="ro-blocked" onclick="selectReport('blocked')">⚠️ Blocked</div>
+      <div class="report-opt" id="ro-inaccessible" onclick="selectReport('inaccessible')">🚫 Inaccessible</div>
+    </div>
+    <div class="report-note">
+      <textarea rows="3" placeholder="Additional notes (optional)…" id="reportNote" aria-label="Additional notes"></textarea>
+    </div>
+    <div style="padding:0 20px 6px; font-size:12px; color:#aaa;">📸 Photo upload coming in v1.1</div>
+    <div class="report-submit-wrap">
+      <button class="btn-primary" style="width:100%" onclick="submitReport()">Submit Report</button>
+    </div>
+  </div>
+
+  <!-- ── List View ── -->
+  <div class="list-view" id="listView" role="region" aria-label="Parking spots list">
+    <div class="list-header">
+      <button class="list-back" onclick="hideListView()" aria-label="Back to map">←</button>
+      <div class="list-title">Nearby Accessible Spots</div>
+    </div>
+    <div id="listContent"></div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- ── Support Forum Screen ── -->
+  <div class="forum-screen" id="forumScreen" role="region" aria-label="Support forum">
+    <div class="forum-header">
+      <button class="forum-back" onclick="hideForum()" aria-label="Back to map">←</button>
+      <div class="forum-title">Community Support</div>
+      <button class="forum-new-btn" onclick="openNewRequest()" aria-label="Submit new request">+ New Request</button>
+    </div>
+    <div class="forum-tabs" role="tablist">
+      <div class="forum-tab active" id="tab-all"      onclick="filterForum('all')"     role="tab">All</div>
+      <div class="forum-tab"        id="tab-feature"  onclick="filterForum('feature')" role="tab">Feature Requests</div>
+      <div class="forum-tab"        id="tab-bug"      onclick="filterForum('bug')"     role="tab">Bug Reports</div>
+      <div class="forum-tab"        id="tab-access"   onclick="filterForum('access')"  role="tab">Accessibility</div>
+      <div class="forum-tab"        id="tab-general"  onclick="filterForum('general')" role="tab">General</div>
+    </div>
+    <div class="forum-body" id="forumBody"></div>
+  </div>
+
+  <!-- ── New Request Panel ── -->
+  <div class="new-request-panel" id="newRequestPanel" role="dialog" aria-label="Submit a new request" aria-modal="true">
+    <div class="panel-handle"></div>
+    <div class="panel-header">
+      <div class="panel-title">Submit a Request</div>
+      <button class="close-btn" onclick="closeNewRequest()" aria-label="Close">✕</button>
+    </div>
+    <div class="form-field">
+      <label class="form-label" for="reqTitle">Title</label>
+      <input class="form-input" id="reqTitle" type="text" placeholder="Brief description of your request…" aria-label="Request title" />
+    </div>
+    <div class="form-field">
+      <label class="form-label">Category</label>
+      <div class="cat-pills">
+        <div class="cat-pill" id="pill-feature" onclick="selectCat('feature')">💡 Feature Request</div>
+        <div class="cat-pill" id="pill-bug"     onclick="selectCat('bug')">🐛 Bug Report</div>
+        <div class="cat-pill" id="pill-access"  onclick="selectCat('access')">♿ Accessibility Issue</div>
+        <div class="cat-pill" id="pill-general" onclick="selectCat('general')">💬 General Question</div>
+      </div>
+    </div>
+    <div class="form-field">
+      <label class="form-label" for="reqDesc">Description</label>
+      <textarea class="form-textarea" id="reqDesc" rows="4" placeholder="Describe your request in detail. Include device type, location, or steps to reproduce if reporting a bug…" aria-label="Request description"></textarea>
+    </div>
+    <div class="form-field">
+      <label class="form-label" for="reqEmail">Email (optional — for updates)</label>
+      <input class="form-input" id="reqEmail" type="email" placeholder="your@email.com" aria-label="Email address" />
+    </div>
+    <div style="padding: 0 20px 24px;">
+      <button class="btn-primary" style="width:100%; padding:14px; font-size:16px;" onclick="submitRequest()">Submit Request</button>
+    </div>
+  </div>
+
+  <!-- ── Paywall / Subscription Screen ── -->
+  <div class="paywall-screen" id="paywallScreen" role="dialog" aria-label="ParkAble Premium" aria-modal="true">
+
+    <!-- Hero -->
+    <div class="paywall-hero">
+      <button class="paywall-close" onclick="closePaywall()" aria-label="Close">✕</button>
+      <div class="paywall-crown">👑</div>
+      <div class="paywall-hero-title">ParkAble Premium</div>
+      <div class="paywall-hero-sub">Real-time availability, advance planning,<br>offline maps & more — built for independence.</div>
+      <div class="trial-badge">✨ 7-Day Free Trial — No credit card needed</div>
+    </div>
+
+    <!-- Pricing toggle -->
+    <div class="pricing-row">
+      <div class="pricing-card selected" id="plan-monthly" onclick="selectPlan('monthly')">
+        <div class="price-period">Monthly</div>
+        <div class="price-amount">$4.99<span>/mo</span></div>
+        <div class="price-save">&nbsp;</div>
+      </div>
+      <div class="pricing-card popular" id="plan-annual" onclick="selectPlan('annual')">
+        <div class="popular-tag">⭐ BEST VALUE</div>
+        <div class="price-period">Annual</div>
+        <div class="price-amount">$3.33<span>/mo</span></div>
+        <div class="price-save">Save 33% · $39.99/yr</div>
+      </div>
+    </div>
+
+    <!-- Feature comparison -->
+    <div class="comparison">
+      <div class="comparison-header">
+        <div class="comp-label">Feature</div>
+        <div class="comp-col">Free</div>
+        <div class="comp-col pro">Pro ✨</div>
+      </div>
+
+      <div class="comp-row">
+        <div class="comp-feature"><span class="feat-icon">🗺️</span> Accessible parking map</div>
+        <div class="comp-check check-yes">✓</div>
+        <div class="comp-check check-pro">✓</div>
+      </div>
+      <div class="comp-row">
+        <div class="comp-feature"><span class="feat-icon">⚙️</span> Disability type filters</div>
+        <div class="comp-check check-yes">✓</div>
+        <div class="comp-check check-pro">✓</div>
+      </div>
+      <div class="comp-row">
+        <div class="comp-feature"><span class="feat-icon">🧭</span> Basic navigation</div>
+        <div class="comp-check check-yes">✓</div>
+        <div class="comp-check check-pro">✓</div>
+      </div>
+      <div class="comp-row">
+        <div class="comp-feature"><span class="feat-icon">📣</span> Community reporting</div>
+        <div class="comp-check check-yes">✓</div>
+        <div class="comp-check check-pro">✓</div>
+      </div>
+      <div class="comp-row">
+        <div class="comp-feature"><span class="feat-icon">⚡</span> Real-time availability</div>
+        <div class="comp-check check-no">—</div>
+        <div class="comp-check check-pro">✓</div>
+      </div>
+      <div class="comp-row">
+        <div class="comp-feature"><span class="feat-icon">📅</span> Advance trip planning</div>
+        <div class="comp-check check-no">—</div>
+        <div class="comp-check check-pro">✓</div>
+      </div>
+      <div class="comp-row">
+        <div class="comp-feature"><span class="feat-icon">📶</span> Offline maps</div>
+        <div class="comp-check check-no">—</div>
+        <div class="comp-check check-pro">✓</div>
+      </div>
+      <div class="comp-row">
+        <div class="comp-feature"><span class="feat-icon">⭐</span> Favorites &amp; history</div>
+        <div class="comp-check check-no">—</div>
+        <div class="comp-check check-pro">✓</div>
+      </div>
+      <div class="comp-row">
+        <div class="comp-feature"><span class="feat-icon">🔔</span> Arrival &amp; time limit alerts</div>
+        <div class="comp-check check-no">—</div>
+        <div class="comp-check check-pro">✓</div>
+      </div>
+      <div class="comp-row">
+        <div class="comp-feature"><span class="feat-icon">📸</span> Community spot photos</div>
+        <div class="comp-check check-no">—</div>
+        <div class="comp-check check-pro">✓</div>
+      </div>
+      <div class="comp-row">
+        <div class="comp-feature"><span class="feat-icon">🚶</span> Walking route score</div>
+        <div class="comp-check check-no">—</div>
+        <div class="comp-check check-pro">✓</div>
+      </div>
+      <div class="comp-row">
+        <div class="comp-feature"><span class="feat-icon">🪪</span> Permit wallet</div>
+        <div class="comp-check check-no">—</div>
+        <div class="comp-check check-pro">✓</div>
+      </div>
+    </div>
+
+    <!-- CTA -->
+    <div class="paywall-cta">
+      <button class="trial-btn" onclick="startTrial()" id="trialBtn">
+        Start My Free 7-Day Trial
+      </button>
+    </div>
+    <div class="paywall-terms">
+      After your free trial, you'll be charged <span id="planPriceLabel">$4.99/month</span>.<br>
+      Cancel anytime before the trial ends — no charge.
+    </div>
+    <div class="paywall-free-link" onclick="closePaywall()">Continue with Free plan</div>
+  </div>
+
+</div>
+
+<script>
+// ── Spot Templates (offsets in degrees, ~100m per 0.001 deg lat) ──────────
+const spotTemplates = [
+  { name: "City Hall Parking Lot A",   type: "Van-Accessible",      dLat:  0.0012, dLng:  0.0008, status: "available", aisle: "8 ft (van)",  surface: "Paved, flat",   slope: "<1%", dist: "180 ft", curb: "Confirmed ✓", confidence: 92, icon: "♿", note: "Close to main ramp entrance" },
+  { name: "Main St Garage – Level 1",  type: "Standard Accessible", dLat:  0.0021, dLng: -0.0018, status: "occupied",  aisle: "5 ft",        surface: "Paved, level",  slope: "<2%", dist: "320 ft", curb: "Confirmed ✓", confidence: 78, icon: "🅿️", note: "Multiple accessible spots on level 1" },
+  { name: "Riverside Mall – East Lot", type: "Van-Accessible",      dLat: -0.0015, dLng:  0.0022, status: "available", aisle: "8 ft (van)",  surface: "Paved, level",  slope: "1%",  dist: "95 ft",  curb: "Confirmed ✓", confidence: 97, icon: "♿", note: "Closest to mall entrance B" },
+  { name: "Library Street Parking",    type: "Standard Accessible", dLat:  0.0028, dLng:  0.0031, status: "unknown",   aisle: "5 ft",        surface: "Paved",         slope: "<2%", dist: "410 ft", curb: "Unverified",   confidence: 55, icon: "❓", note: "Community-reported, needs verification" },
+  { name: "Medical Center Lot C",      type: "Van-Accessible",      dLat: -0.0022, dLng: -0.0025, status: "available", aisle: "8 ft (van)",  surface: "Paved, level",  slope: "<1%", dist: "60 ft",  curb: "Confirmed ✓", confidence: 99, icon: "♿", note: "Reserved for patients, 2-hr limit" },
+  { name: "Transit Hub – Bay St",      type: "Standard Accessible", dLat:  0.0034, dLng: -0.0008, status: "occupied",  aisle: "5 ft",        surface: "Concrete",      slope: "2%",  dist: "250 ft", curb: "Confirmed ✓", confidence: 81, icon: "🅿️", note: "Near bus terminal elevator" },
+  { name: "Park Ave EV Accessible",    type: "EV + Accessible",     dLat: -0.0008, dLng: -0.0035, status: "available", aisle: "8 ft (van)",  surface: "Paved",         slope: "<1%", dist: "200 ft", curb: "Confirmed ✓", confidence: 88, icon: "⚡", note: "Level 2 charger included" },
+];
+
+// Demo fallback: lower Manhattan
+const DEMO_LAT = 40.7128, DEMO_LNG = -74.006;
+const statusColors = { available: "#27AE60", occupied: "#E74C3C", unknown: "#F39C12" };
+const statusLabels  = { available: "Available", occupied: "Occupied", unknown: "Unverified" };
+
+let spots = [];
+let userLat = null, userLng = null;
+let selectedSpot = null, selectedReport = null;
+let markers = [], userMarker = null;
+let navSimInterval = null;
+
+// ── Map Init (no initial view — set after geolocation) ─────────────────────
+const map = L.map('map', { zoomControl: false, attributionControl: false });
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+L.control.zoom({ position: 'topright' }).addTo(map);
+
+// ── Geolocation ─────────────────────────────────────────────────────────────
+function requestLocation() {
+  const scr = document.getElementById('locationScreen');
+  if (!navigator.geolocation) {
+    scr.querySelector('.location-msg').textContent = 'Location not supported';
+    scr.querySelector('.location-sub').textContent = 'Your browser does not support geolocation. Using a demo location instead.';
+    scr.querySelector('.location-allow-btn').textContent = '🗺️ Use Demo Location';
+    scr.querySelector('.location-allow-btn').onclick = () => useDefaultLocation(false);
+    return;
+  }
+  scr.querySelector('.location-msg').textContent = 'Locating you…';
+  scr.querySelector('.location-sub').textContent = 'Please allow location access in the browser prompt above.';
+  scr.querySelector('.location-allow-btn').style.display = 'none';
+  scr.querySelector('.location-skip').style.display = 'none';
+  document.getElementById('locatingChip').classList.add('show');
+
+  navigator.geolocation.getCurrentPosition(
+    pos => initWithLocation(pos.coords.latitude, pos.coords.longitude, false),
+    err => {
+      document.getElementById('locatingChip').classList.remove('show');
+      const msgs = {
+        1: { msg: 'Location access was denied', sub: 'You can still use the app with a demo location, or allow access in your browser settings and try again.' },
+        2: { msg: 'Could not determine location', sub: 'Your device couldn\'t get a GPS fix. Using demo location instead.' },
+        3: { msg: 'Location request timed out', sub: 'It took too long to get your location. Using demo location instead.' },
+      };
+      const m = msgs[err.code] || { msg: 'Location unavailable', sub: 'Using demo location instead.' };
+      scr.querySelector('.location-msg').textContent = m.msg;
+      scr.querySelector('.location-sub').textContent = m.sub;
+      scr.querySelector('.location-allow-btn').style.display = 'block';
+      scr.querySelector('.location-allow-btn').textContent = '🔄 Try Again';
+      scr.querySelector('.location-skip').style.display = 'block';
+      useDefaultLocation(err.code === 1);
+    },
+    { enableHighAccuracy: true, timeout: 10000 }
+  );
+}
+
+function useDefaultLocation(showBanner = false) {
+  initWithLocation(DEMO_LAT, DEMO_LNG, showBanner);
+}
+
+function initWithLocation(lat, lng, showDeniedBanner) {
+  userLat = lat; userLng = lng;
+
+  // Build spots relative to user position
+  spots = spotTemplates.map((t, i) => ({
+    id: i + 1,
+    name: t.name, type: t.type,
+    lat: lat + t.dLat, lng: lng + t.dLng,
+    status: t.status, aisle: t.aisle, surface: t.surface,
+    slope: t.slope, dist: t.dist, curb: t.curb,
+    verified: "Feb 19, 2026", confidence: t.confidence,
+    icon: t.icon, note: t.note,
+  }));
+
+  // Centre map and add user marker
+  map.setView([lat, lng], 15);
+  if (userMarker) map.removeLayer(userMarker);
+  userMarker = L.marker([lat, lng], {
+    icon: L.divIcon({
+      className: '',
+      html: `<div style="width:18px;height:18px;background:#1A6BAA;border:3px solid #fff;border-radius:50%;box-shadow:0 0 0 5px rgba(26,107,170,.25)"></div>`,
+      iconSize: [18, 18], iconAnchor: [9, 9]
+    }),
+    zIndexOffset: 1000
+  }).addTo(map).bindTooltip("You are here", { permanent: false });
+
+  renderMarkers();
+
+  // Fade out location screen
+  const screen = document.getElementById('locationScreen');
+  screen.classList.add('fade-out');
+  document.getElementById('locatingChip').classList.remove('show');
+  setTimeout(() => screen.classList.add('hidden'), 500);
+
+  if (showDeniedBanner) document.getElementById('deniedBanner').classList.add('show');
+  if (!showDeniedBanner && lat !== DEMO_LAT) showToast('📍 Location found — showing nearby spots');
+}
+
+// ── Icon helper ─────────────────────────────────────────────────────────────
+function makeIcon(color, symbol) {
+  return L.divIcon({
+    className: '',
+    html: `<div style="width:36px;height:36px;background:${color};border:3px solid #fff;border-radius:50% 50% 50% 0;transform:rotate(-45deg);box-shadow:0 3px 10px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center;">
+      <span style="transform:rotate(45deg);font-size:14px;">${symbol}</span></div>`,
+    iconSize: [36, 36], iconAnchor: [18, 36], popupAnchor: [0, -38],
+  });
+}
+
+function renderMarkers() {
+  markers.forEach(m => map.removeLayer(m));
+  markers = [];
+  spots.forEach(spot => {
+    const color = statusColors[spot.status];
+    const m = L.marker([spot.lat, spot.lng], { icon: makeIcon(color, spot.icon) })
+      .addTo(map).on('click', () => openSpotDetail(spot));
+    markers.push(m);
+  });
+}
+
+// ── Panel Helpers ──────────────────────────────────────────────────────────
+function openPanel(id) {
+  document.getElementById('overlay').classList.add('show');
+  document.getElementById(id).classList.add('show');
+}
+function closePanels() {
+  document.querySelectorAll('.bottom-panel').forEach(p => p.classList.remove('show'));
+  document.getElementById('overlay').classList.remove('show');
+  if (navSimInterval) { clearInterval(navSimInterval); navSimInterval = null; }
+}
+
+// ── Spot Detail ────────────────────────────────────────────────────────────
+function openSpotDetail(spot) {
+  selectedSpot = spot;
+  const statusClass = `status-${spot.status === 'unknown' ? 'unknown' : spot.status}`;
+  const badgeIcon = spot.status === 'available' ? '🟢' : spot.status === 'occupied' ? '🔴' : '🟡';
+  document.getElementById('spotContent').innerHTML = `
+    <div class="spot-photo">${spot.icon}</div>
+    <div class="spot-body">
+      <div class="spot-name">${spot.name}</div>
+      <div class="spot-sub">${spot.type} · ADA Compliant</div>
+      <div class="status-badge ${statusClass}">${badgeIcon} ${statusLabels[spot.status]} · Updated ${Math.floor(Math.random()*5)+1} min ago</div>
+      <div class="detail-grid">
+        <div class="detail-card"><div class="detail-label">Aisle Width</div><div class="detail-value">${spot.aisle}</div></div>
+        <div class="detail-card"><div class="detail-label">Surface</div><div class="detail-value">${spot.surface}</div></div>
+        <div class="detail-card"><div class="detail-label">Slope Grade</div><div class="detail-value">${spot.slope}</div></div>
+        <div class="detail-card"><div class="detail-label">Dist. to Entrance</div><div class="detail-value">${spot.dist}</div></div>
+        <div class="detail-card"><div class="detail-label">Curb Cut</div><div class="detail-value">${spot.curb}</div></div>
+        <div class="detail-card"><div class="detail-label">Last Verified</div><div class="detail-value">${spot.verified}</div></div>
+      </div>
+      <div class="community-section">
+        <div class="community-title">📊 Community Confidence: ${spot.confidence}%</div>
+        <div class="community-text">${spot.note}</div>
+        <div class="progress-bar-wrap"><div class="progress-bar" style="width:${spot.confidence}%"></div></div>
+      </div>
+      <button class="nav-btn" onclick="startNavigation()">🧭 Navigate to This Spot</button>
+      <div class="report-link" onclick="openReportForSpot()">📣 Report current status</div>
+    </div>
+  `;
+  openPanel('spotPanel');
+  map.panTo([spot.lat, spot.lng]);
+}
+
+// ── Navigation ─────────────────────────────────────────────────────────────
+const navSteps = [
+  { turn: "Head north on Broadway", dist: "0.1 mi" },
+  { turn: "Turn RIGHT on Main St", dist: "0.3 mi" },
+  { turn: "Turn LEFT on Park Ave", dist: "0.2 mi" },
+  { turn: "Turn RIGHT into parking lot", dist: "0.1 mi" },
+  { turn: "Arrive at accessible spot 🎉", dist: "0 mi" },
+];
+let navStepIdx = 0;
+const etaVals = ["4 min","3 min","2 min","1 min","Arrived!"];
+const totalVals = ["0.8 mi","0.7 mi","0.5 mi","0.1 mi","0 mi"];
+
+function startNavigation() {
+  closePanels();
+  if (selectedSpot) {
+    document.getElementById('navWalk').textContent = `🚶 Walking to entrance: ~${selectedSpot.dist} on paved accessible path`;
+  }
+  navStepIdx = 0;
+  document.getElementById('navTurn').textContent = navSteps[0].turn;
+  document.getElementById('navDist').textContent = navSteps[0].dist;
+  document.getElementById('navETA').textContent = etaVals[0];
+  document.getElementById('navTotal').textContent = totalVals[0];
+  openPanel('navPanel');
+  navSimInterval = setInterval(() => {
+    navStepIdx++;
+    if (navStepIdx >= navSteps.length) { clearInterval(navSimInterval); navSimInterval = null; showToast("🎉 Arrived at accessible spot!"); closePanels(); return; }
+    document.getElementById('navTurn').textContent = navSteps[navStepIdx].turn;
+    document.getElementById('navDist').textContent = navSteps[navStepIdx].dist;
+    document.getElementById('navETA').textContent = etaVals[navStepIdx];
+    document.getElementById('navTotal').textContent = totalVals[navStepIdx];
+  }, 3000);
+}
+
+// ── Filters ────────────────────────────────────────────────────────────────
+function toggleFilter(id) {
+  const el = document.getElementById(id);
+  el.classList.toggle('checked');
+  el.textContent = el.classList.contains('checked') ? '✓' : '';
+}
+function selectAvail(val) {
+  ['all','open','unv'].forEach(v => document.getElementById('avail-'+v).classList.remove('selected'));
+  document.getElementById('avail-'+val).classList.add('selected');
+}
+function resetFilters() {
+  ['f-van','f-std'].forEach(id => { const e=document.getElementById(id); e.classList.add('checked'); e.textContent='✓'; });
+  ['f-par','f-ev','f-load','f-paved','f-curb','f-entrance'].forEach(id => { const e=document.getElementById(id); e.classList.remove('checked'); e.textContent=''; });
+  selectAvail('all');
+}
+function applyFilters() {
+  closePanels();
+  document.getElementById('filterBtnMain').classList.add('active');
+  showToast('Filters applied ✓');
+  setTimeout(() => document.getElementById('filterBtnMain').classList.remove('active'), 2000);
+}
+
+// ── Report ─────────────────────────────────────────────────────────────────
+function openReportFromBar() {
+  selectedSpot = spots[0];
+  openReport();
+}
+function openReportForSpot() {
+  closePanels();
+  setTimeout(openReport, 350);
+}
+function openReport() {
+  selectedReport = null;
+  document.getElementById('reportNote').value = '';
+  ['available','occupied','blocked','inaccessible'].forEach(s => document.getElementById('ro-'+s).className = 'report-opt');
+  document.getElementById('reportPanelTitle').textContent = selectedSpot ? `Report: ${selectedSpot.name.split(' ').slice(0,3).join(' ')}…` : 'Report a Spot';
+  openPanel('reportPanel');
+}
+function selectReport(val) {
+  ['available','occupied','blocked','inaccessible'].forEach(s => document.getElementById('ro-'+s).className = 'report-opt');
+  document.getElementById('ro-'+val).className = `report-opt sel-${val}`;
+  selectedReport = val;
+}
+function submitReport() {
+  if (!selectedReport) { showToast('Please select a status first'); return; }
+  closePanels();
+  if (selectedSpot) {
+    selectedSpot.status = selectedReport === 'available' ? 'available' : selectedReport === 'occupied' ? 'occupied' : 'unknown';
+    renderMarkers();
+  }
+  showToast('✅ Report submitted — thank you!');
+}
+
+// ── Distance helper (Haversine, returns miles) ─────────────────────────────
+function distanceMi(lat1, lng1, lat2, lng2) {
+  const R = 3958.8, dLat = (lat2-lat1)*Math.PI/180, dLng = (lng2-lng1)*Math.PI/180;
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLng/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+function fmtDist(mi) { return mi < 0.1 ? `${Math.round(mi*5280)} ft` : `${mi.toFixed(1)} mi`; }
+
+// ── List View ──────────────────────────────────────────────────────────────
+function showListView() {
+  setBarActive('barList');
+  // Sort by distance from user
+  const sorted = [...spots].map((s,i) => ({ ...s, _idx: i, _mi: distanceMi(userLat, userLng, s.lat, s.lng) }))
+    .sort((a,b) => a._mi - b._mi);
+  document.getElementById('listContent').innerHTML = sorted.map(s => {
+    const iconBg = s.status==='available'?'icon-green':s.status==='occupied'?'icon-red':'icon-yellow';
+    const badgeCls = s.status==='available'?'badge-green':s.status==='occupied'?'badge-red':'badge-yellow';
+    return `<div class="spot-card" onclick="showMap();openSpotDetail(spots[${s._idx}])" role="button" tabindex="0" aria-label="${s.name}, ${statusLabels[s.status]}">
+      <div class="spot-icon ${iconBg}">${s.icon}</div>
+      <div class="spot-info">
+        <div class="spot-card-name">${s.name}</div>
+        <div class="spot-card-type">${s.type}</div>
+        <div class="spot-card-dist">📍 ${fmtDist(s._mi)} away</div>
+      </div>
+      <span class="spot-card-badge ${badgeCls}">${statusLabels[s.status]}</span>
+    </div>`;
+  }).join('');
+  document.getElementById('listView').classList.add('show');
+}
+function hideListView() {
+  document.getElementById('listView').classList.remove('show');
+  setBarActive('barMap');
+}
+function showMap() {
+  document.getElementById('listView').classList.remove('show');
+  setBarActive('barMap');
+}
+function setBarActive(id) {
+  document.querySelectorAll('.bar-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+// ── Real-time availability simulation ─────────────────────────────────────
+setInterval(() => {
+  if (!spots.length) return; // wait until spots are loaded
+  const idx = Math.floor(Math.random() * spots.length);
+  const newStatus = ['available','occupied','unknown'][Math.floor(Math.random()*3)];
+  if (spots[idx].status !== newStatus) {
+    spots[idx].status = newStatus;
+    renderMarkers();
+  }
+}, 8000);
+
+// ── Toast ──────────────────────────────────────────────────────────────────
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2800);
+}
+
+// ── Support Forum ──────────────────────────────────────────────────────────
+let forumFilter = 'all';
+let selectedCat = '';
+
+const forumPosts = [
+  { id: 1, title: "Add ability to filter spots by time-limited parking (2-hr, 4-hr)", cat: "feature", status: "progress", votes: 47, voted: false, author: "Maria T.", time: "2 days ago", desc: "Many accessible spots have time limits that aren't shown in the app. Would love to filter by minimum time allowed so I can plan longer trips.", comments: 8 },
+  { id: 2, title: "Map pins not loading in rural areas with slow connection", cat: "bug", status: "open", votes: 31, voted: false, author: "James R.", time: "4 days ago", desc: "When I'm in areas with weak signal the map tiles load but the parking pins never appear. Happens consistently in my small town.", comments: 5 },
+  { id: 3, title: "Van-accessible filter should also show extra-wide spots in garages", cat: "access", status: "open", votes: 28, voted: false, author: "Linda M.", time: "5 days ago", desc: "Some parking garages have extra-wide spots that work for vans but aren't marked as van-accessible. These should be included when the van filter is on.", comments: 3 },
+  { id: 4, title: "Add ETA-based arrival alerts — notify me 5 min before time limit expires", cat: "feature", status: "open", votes: 22, voted: false, author: "David K.", time: "1 week ago", desc: "I often forget how long I've been parked. An alert at 5 and 2 minutes before my permit time limit would be incredibly helpful.", comments: 6 },
+  { id: 5, title: "Walking route sometimes routes through non-accessible paths", cat: "bug", status: "progress", votes: 19, voted: false, author: "Aisha P.", time: "1 week ago", desc: "The walking route from the spot to the entrance twice routed me up a curb with no cut. The accessible route should only use confirmed accessible paths.", comments: 11 },
+  { id: 6, title: "Spanish language support / traducción al español", cat: "feature", status: "open", votes: 16, voted: false, author: "Carlos V.", time: "2 weeks ago", desc: "Many users in my community speak Spanish as their primary language. Adding Spanish localization would make the app much more inclusive.", comments: 2 },
+  { id: 7, title: "Spot photos are blurry on high-DPI screens", cat: "bug", status: "resolved", votes: 9, voted: false, author: "Sarah L.", time: "3 weeks ago", desc: "Community photos appear pixelated on my iPhone 15 Pro. Looks like images aren't being served at 2x/3x resolution.", comments: 4 },
+  { id: 8, title: "Option to share a spot directly to wheelchair user communities", cat: "feature", status: "open", votes: 14, voted: false, author: "Tom B.", time: "2 weeks ago", desc: "It would be great to share a newly found accessible spot directly to Facebook groups or Reddit communities for wheelchair users.", comments: 7 },
+];
+
+const catConfig = {
+  feature: { label: "Feature Request", cls: "cat-feature" },
+  bug:     { label: "Bug Report",      cls: "cat-bug" },
+  access:  { label: "Accessibility",   cls: "cat-access" },
+  general: { label: "General",         cls: "cat-general" },
+};
+const statusConfig = {
+  open:     { label: "Open",        cls: "status-open" },
+  progress: { label: "In Progress", cls: "status-progress" },
+  resolved: { label: "Resolved",    cls: "status-resolved" },
+};
+
+function renderForum() {
+  const posts = forumFilter === 'all' ? forumPosts : forumPosts.filter(p => p.cat === forumFilter);
+  document.getElementById('forumBody').innerHTML = posts.length === 0
+    ? `<div style="text-align:center;color:#aaa;padding:40px 20px;font-size:14px;">No posts in this category yet.<br><br><button class="btn-primary" style="padding:10px 24px" onclick="openNewRequest()">Be the first to post</button></div>`
+    : posts.map(p => {
+        const cat = catConfig[p.cat];
+        const st  = statusConfig[p.status];
+        return `<div class="forum-post" id="post-${p.id}">
+          <div class="forum-post-top">
+            <div class="forum-vote">
+              <button class="vote-btn ${p.voted ? 'voted' : ''}" onclick="toggleVote(${p.id})" aria-label="${p.voted ? 'Remove vote' : 'Upvote'}">${p.voted ? '▲' : '△'}</button>
+              <div class="vote-count" id="votes-${p.id}">${p.votes}</div>
+            </div>
+            <div class="forum-post-content">
+              <div class="forum-post-title">${p.title}</div>
+              <div class="forum-post-meta">
+                <span class="forum-cat ${cat.cls}">${cat.label}</span>
+                <span class="forum-status ${st.cls}">${st.label}</span>
+                <span class="forum-post-author">${p.author} · ${p.time}</span>
+              </div>
+              <div class="forum-post-desc">${p.desc}</div>
+            </div>
+          </div>
+          <div class="forum-post-footer">
+            <button class="forum-reply-btn" onclick="showToast('Replies coming in v1.1 — stay tuned!')" aria-label="View replies">💬 ${p.comments} comment${p.comments !== 1 ? 's' : ''}</button>
+            <span style="font-size:11px;color:#aaa">${p.status === 'resolved' ? '✅ Resolved by team' : p.status === 'progress' ? '🔧 Being worked on' : '👀 Under review'}</span>
+          </div>
+        </div>`;
+      }).join('');
+}
+
+function showForum() {
+  setBarActive('barForum');
+  renderForum();
+  document.getElementById('forumScreen').classList.add('show');
+}
+
+function hideForum() {
+  document.getElementById('forumScreen').classList.remove('show');
+  setBarActive('barMap');
+}
+
+function filterForum(cat) {
+  forumFilter = cat;
+  document.querySelectorAll('.forum-tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('tab-' + cat).classList.add('active');
+  renderForum();
+}
+
+function toggleVote(id) {
+  const post = forumPosts.find(p => p.id === id);
+  if (!post) return;
+  post.voted = !post.voted;
+  post.votes += post.voted ? 1 : -1;
+  document.getElementById('votes-' + id).textContent = post.votes;
+  const btn = document.querySelector(`#post-${id} .vote-btn`);
+  btn.classList.toggle('voted', post.voted);
+  btn.textContent = post.voted ? '▲' : '△';
+  btn.setAttribute('aria-label', post.voted ? 'Remove vote' : 'Upvote');
+  showToast(post.voted ? '▲ Upvoted! Thanks for your feedback.' : 'Vote removed');
+}
+
+function openNewRequest() {
+  selectedCat = '';
+  document.getElementById('reqTitle').value = '';
+  document.getElementById('reqDesc').value = '';
+  document.getElementById('reqEmail').value = '';
+  ['feature','bug','access','general'].forEach(c => {
+    document.getElementById('pill-' + c).className = 'cat-pill';
+  });
+  document.getElementById('overlay').classList.add('show');
+  document.getElementById('newRequestPanel').classList.add('show');
+}
+
+function closeNewRequest() {
+  document.getElementById('newRequestPanel').classList.remove('show');
+  document.getElementById('overlay').classList.remove('show');
+}
+
+function selectCat(cat) {
+  selectedCat = cat;
+  ['feature','bug','access','general'].forEach(c => {
+    document.getElementById('pill-' + c).className = 'cat-pill' + (c === cat ? ' sel-' + c : '');
+  });
+}
+
+function submitRequest() {
+  const title = document.getElementById('reqTitle').value.trim();
+  const desc  = document.getElementById('reqDesc').value.trim();
+  if (!title) { showToast('Please enter a title for your request'); return; }
+  if (!selectedCat) { showToast('Please select a category'); return; }
+  // Add to forum posts
+  forumPosts.unshift({
+    id: Date.now(), title, cat: selectedCat, status: "open",
+    votes: 1, voted: true,
+    author: "You", time: "just now",
+    desc: desc || "No description provided.",
+    comments: 0,
+  });
+  closeNewRequest();
+  filterForum('all');
+  showToast('✅ Request submitted — thank you!');
+}
+
+// ── Search ─────────────────────────────────────────────────────────────────
+document.getElementById('searchInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    if (!isPremium) { openPaywall('search'); e.target.blur(); return; }
+    showToast('Searching nearby accessible parking…');
+    e.target.blur();
+  }
+});
+
+// ── Subscription / Premium State ───────────────────────────────────────────
+let isPremium = false;
+let trialDaysLeft = 7;
+let selectedPlanId = 'monthly';
+let paywallSource = '';
+
+const planPrices = { monthly: '$4.99/month', annual: '$39.99/year (then $3.33/mo)' };
+
+function selectPlan(plan) {
+  selectedPlanId = plan;
+  document.getElementById('plan-monthly').classList.toggle('selected', plan === 'monthly');
+  document.getElementById('plan-annual').classList.toggle('selected', plan === 'annual');
+  document.getElementById('planPriceLabel').textContent = planPrices[plan];
+}
+
+function openPaywall(source) {
+  paywallSource = source || '';
+  if (isPremium) { showPremiumAccount(); return; }
+  document.getElementById('paywallScreen').classList.add('show');
+}
+
+function closePaywall() {
+  document.getElementById('paywallScreen').classList.remove('show');
+}
+
+function startTrial() {
+  isPremium = true;
+  trialDaysLeft = 7;
+  closePaywall();
+  updatePremiumUI();
+  showToast('🎉 7-day free trial started! Enjoy Premium.');
+  // If they were mid-action, continue it
+  if (paywallSource === 'favorites') showFavoritesContent();
+  if (paywallSource === 'realtime' && selectedSpot) openSpotDetail(selectedSpot);
+}
+
+function updatePremiumUI() {
+  const btn = document.getElementById('premiumHeaderBtn');
+  if (isPremium) {
+    btn.className = 'premium-btn is-pro';
+    btn.innerHTML = '👑 PRO <span class="trial-chip">' + trialDaysLeft + 'd</span>';
+    btn.setAttribute('aria-label', 'Premium active — ' + trialDaysLeft + ' days left in trial');
+  } else {
+    btn.className = 'premium-btn';
+    btn.innerHTML = '👑 PRO';
+    btn.setAttribute('aria-label', 'Upgrade to Premium');
+  }
+}
+
+function showPremiumAccount() {
+  showToast('✅ Premium active · ' + trialDaysLeft + ' days left in trial');
+}
+
+// ── Premium-gated feature handlers ─────────────────────────────────────────
+function openFavorites() {
+  if (!isPremium) { openPaywall('favorites'); return; }
+  showFavoritesContent();
+}
+
+function showFavoritesContent() {
+  setBarActive('barFav');
+  document.getElementById('listContent').innerHTML = `
+    <div style="padding:16px 14px 8px">
+      <div class="plan-banner">
+        <div>
+          <div class="plan-banner-text">👑 Premium Active</div>
+          <div class="plan-banner-sub">${trialDaysLeft} days left in your free trial</div>
+        </div>
+        <button class="plan-manage" onclick="openPaywall('manage')">Manage</button>
+      </div>
+    </div>
+    ${['Medical Center Lot C ♿','Riverside Mall – East Lot ♿','Park Ave EV Accessible ⚡'].map((n,i) =>
+      `<div class="spot-card" onclick="showMap();openSpotDetail(spots[i])" role="button" tabindex="0">
+        <div class="spot-icon icon-green" style="font-size:20px">${['♿','♿','⚡'][i]}</div>
+        <div class="spot-info">
+          <div class="spot-card-name">${n.replace(/[♿⚡]/g,'').trim()}</div>
+          <div class="spot-card-type">Saved spot · Last visited ${['Today','Feb 15','Feb 10'][i]}</div>
+          <div class="spot-card-dist">⭐ Favorite</div>
+        </div>
+        <span class="spot-card-badge badge-green">Available</span>
+      </div>`
+    ).join('')}
+  `;
+  document.getElementById('listView').classList.add('show');
+}
+
+function openPermitWallet() {
+  if (!isPremium) { openPaywall('wallet'); return; }
+  showToast('🪪 Permit Wallet — ADA Placard: ABC-12345 · Exp: 06/2027');
+}
+
+// ── Modify openSpotDetail to show premium-locked sections ──────────────────
+const _origOpenSpotDetail = openSpotDetail;
+openSpotDetail = function(spot) {
+  selectedSpot = spot;
+  const statusClass = `status-${spot.status === 'unknown' ? 'unknown' : spot.status}`;
+  const badgeIcon = spot.status === 'available' ? '🟢' : spot.status === 'occupied' ? '🔴' : '🟡';
+
+  const realtimeSection = isPremium
+    ? `<div class="status-badge ${statusClass}">${badgeIcon} ${statusLabels[spot.status]} · Updated ${Math.floor(Math.random()*5)+1} min ago</div>`
+    : `<div class="premium-locked" onclick="openPaywall('realtime')" role="button" aria-label="Upgrade for real-time availability">
+        <div class="lock-icon">⚡</div>
+        <div class="lock-text">
+          <div class="lock-title">Real-Time Availability</div>
+          <div class="lock-sub">See live status — is it open right now?</div>
+        </div>
+        <div class="lock-badge">PRO</div>
+       </div>`;
+
+  const photosSection = isPremium
+    ? `<div class="community-section">
+        <div class="community-title">📸 Community Photos · 4 photos</div>
+        <div class="community-text">${spot.note}</div>
+        <div style="display:flex;gap:6px;margin-top:8px">
+          ${['🅿️','♿','🚗','📍'].map(e=>`<div style="width:60px;height:60px;background:#e8f0f8;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:22px">${e}</div>`).join('')}
+        </div>
+       </div>`
+    : `<div class="premium-locked" onclick="openPaywall('photos')" role="button" aria-label="Upgrade for community photos">
+        <div class="lock-icon">📸</div>
+        <div class="lock-text">
+          <div class="lock-title">Community Photos</div>
+          <div class="lock-sub">See real photos of this spot &amp; ramp</div>
+        </div>
+        <div class="lock-badge">PRO</div>
+       </div>`;
+
+  const walkScoreSection = isPremium
+    ? `<div class="community-section" style="background:#e8f8f0">
+        <div class="community-title" style="color:#27AE60">🚶 Walking Route Score: 94/100</div>
+        <div class="community-text">Paved, flat path · Confirmed curb cut · ${spot.dist} to entrance</div>
+        <div class="progress-bar-wrap"><div class="progress-bar" style="width:94%"></div></div>
+       </div>`
+    : `<div class="premium-locked" onclick="openPaywall('walk')" role="button" aria-label="Upgrade for walking route score">
+        <div class="lock-icon">🚶</div>
+        <div class="lock-text">
+          <div class="lock-title">Walking Route Score</div>
+          <div class="lock-sub">Curb cut quality, grade &amp; path rating</div>
+        </div>
+        <div class="lock-badge">PRO</div>
+       </div>`;
+
+  const communitySection = `<div class="community-section">
+    <div class="community-title">📊 Community Confidence: ${spot.confidence}%</div>
+    <div class="community-text">${spot.note}</div>
+    <div class="progress-bar-wrap"><div class="progress-bar" style="width:${spot.confidence}%"></div></div>
+  </div>`;
+
+  document.getElementById('spotContent').innerHTML = `
+    <div class="spot-photo">${spot.icon}</div>
+    <div class="spot-body">
+      <div class="spot-name">${spot.name}</div>
+      <div class="spot-sub">${spot.type} · ADA Compliant</div>
+      ${realtimeSection}
+      <div class="detail-grid">
+        <div class="detail-card"><div class="detail-label">Aisle Width</div><div class="detail-value">${spot.aisle}</div></div>
+        <div class="detail-card"><div class="detail-label">Surface</div><div class="detail-value">${spot.surface}</div></div>
+        <div class="detail-card"><div class="detail-label">Slope Grade</div><div class="detail-value">${spot.slope}</div></div>
+        <div class="detail-card"><div class="detail-label">Dist. to Entrance</div><div class="detail-value">${spot.dist}</div></div>
+        <div class="detail-card"><div class="detail-label">Curb Cut</div><div class="detail-value">${spot.curb}</div></div>
+        <div class="detail-card"><div class="detail-label">Last Verified</div><div class="detail-value">${spot.verified}</div></div>
+      </div>
+      ${communitySection}
+      ${photosSection}
+      ${walkScoreSection}
+      <button class="nav-btn" onclick="startNavigation()">🧭 Navigate to This Spot</button>
+      <div class="report-link" onclick="openReportForSpot()">📣 Report current status</div>
+    </div>
+  `;
+  openPanel('spotPanel');
+  map.panTo([spot.lat, spot.lng]);
+};
+</script>
+</body>
+</html>
